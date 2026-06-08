@@ -1,0 +1,355 @@
+openapi: 3.0.3
+info:
+  title: Users API - Mantenedor de Usuarios
+  description: |
+    API RESTful para el CRUD de usuarios del Desafío Técnico Fullstack.
+
+    - **Backend**: Java 17 + Spring Boot 3.4.x + Spring Data JPA + H2 (en memoria)
+    - La contraseña se almacena hasheada con BCrypt y **nunca** se expone en las respuestas.
+  version: 1.0.0
+  contact:
+    name: Bryan Reategui
+    email: jbreategui.r@gmail.com
+  license:
+    name: Apache 2.0
+    url: https://opensource.org/licenses/Apache-2.0
+
+servers:
+  - url: http://localhost:8080
+    description: Entorno local
+
+tags:
+  - name: Usuarios
+    description: Operaciones CRUD sobre usuarios
+
+paths:
+  /api/v1/users:
+    get:
+      tags: [Usuarios]
+      summary: Listar usuarios
+      description: Obtiene una página de usuarios, con filtro de búsqueda por nombres, apellidos, correo o RUT.
+      operationId: findAllUsers
+      parameters:
+        - name: page
+          in: query
+          description: Número de página (base 0)
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: size
+          in: query
+          description: Tamaño de página (máximo 50)
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 50
+        - name: search
+          in: query
+          description: Texto a buscar en nombres, apellidos, correo electrónico o RUT
+          schema:
+            type: string
+          example: maría
+        - name: sort
+          in: query
+          description: 'Orden en formato campo,dirección. Campos: id, nombres, apellidos, rut, fechaNacimiento, correoElectronico'
+          schema:
+            type: string
+            default: id,asc
+          example: nombres,desc
+      responses:
+        '200':
+          description: Página obtenida correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+    post:
+      tags: [Usuarios]
+      summary: Crear usuario
+      description: Registra un nuevo usuario. El RUT y el correo electrónico deben ser únicos.
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: Usuario creado correctamente
+          headers:
+            Location:
+              description: URI del recurso creado
+              schema:
+                type: string
+                example: /api/v1/users/1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Usuarios]
+      summary: Buscar usuario por ID
+      description: Obtiene el detalle de un usuario por su identificador.
+      operationId: findUserById
+      responses:
+        '200':
+          description: Usuario encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Usuarios]
+      summary: Actualizar usuario
+      description: |
+        Modifica los datos de un usuario existente.
+        La contraseña es opcional: si se omite o viene vacía, se conserva la actual.
+      operationId: updateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        '200':
+          description: Usuario actualizado correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Usuarios]
+      summary: Eliminar usuario
+      description: Elimina un usuario por su identificador.
+      operationId: deleteUser
+      responses:
+        '204':
+          description: Usuario eliminado correctamente
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: Identificador del usuario
+      schema:
+        type: integer
+        format: int64
+        example: 1
+
+  responses:
+    BadRequest:
+      description: Datos inválidos (errores de validación)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            timestamp: '2026-06-07T10:15:30'
+            status: 400
+            error: Solicitud inválida
+            message: Existen errores de validación en los datos enviados
+            fieldErrors:
+              dv: El dígito verificador no corresponde al RUT ingresado
+              correoElectronico: El correo electrónico no tiene un formato válido
+    NotFound:
+      description: Usuario no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            timestamp: '2026-06-07T10:15:30'
+            status: 404
+            error: Recurso no encontrado
+            message: No existe un usuario con id 99
+    Conflict:
+      description: RUT o correo electrónico ya registrados
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            timestamp: '2026-06-07T10:15:30'
+            status: 409
+            error: Conflicto de datos
+            message: El RUT ya se encuentra registrado
+            fieldErrors:
+              rut: El RUT ya se encuentra registrado
+
+  schemas:
+    UserBase:
+      type: object
+      properties:
+        nombres:
+          type: string
+          maxLength: 100
+          description: Nombres del usuario
+          example: María José
+        apellidos:
+          type: string
+          maxLength: 100
+          description: Apellidos del usuario
+          example: Pérez Soto
+        rut:
+          type: integer
+          format: int64
+          description: RUT sin dígito verificador ni puntos
+          example: 12345678
+        dv:
+          type: string
+          pattern: '^[0-9kK]$'
+          description: Dígito verificador del RUT (0-9 o K)
+          example: '5'
+        fechaNacimiento:
+          type: string
+          format: date
+          description: Fecha de nacimiento (yyyy-MM-dd), debe ser anterior a hoy
+          example: '1990-05-21'
+        correoElectronico:
+          type: string
+          format: email
+          maxLength: 150
+          description: Correo electrónico único
+          example: maria.perez@correo.cl
+
+    UserCreateRequest:
+      allOf:
+        - $ref: '#/components/schemas/UserBase'
+        - type: object
+          required:
+            - nombres
+            - apellidos
+            - rut
+            - dv
+            - fechaNacimiento
+            - correoElectronico
+            - contrasena
+          properties:
+            contrasena:
+              type: string
+              format: password
+              description: Mínimo 8 caracteres, una mayúscula, una minúscula y un número
+              example: Secreta123
+
+    UserUpdateRequest:
+      allOf:
+        - $ref: '#/components/schemas/UserBase'
+        - type: object
+          required:
+            - nombres
+            - apellidos
+            - rut
+            - dv
+            - fechaNacimiento
+            - correoElectronico
+          properties:
+            contrasena:
+              type: string
+              format: password
+              nullable: true
+              description: Nueva contraseña (opcional; si se omite se mantiene la actual)
+              example: Secreta123
+
+    UserResponse:
+      allOf:
+        - type: object
+          properties:
+            id:
+              type: integer
+              format: int64
+              description: Identificador único
+              example: 1
+        - $ref: '#/components/schemas/UserBase'
+        - type: object
+          properties:
+            fechaCreacion:
+              type: string
+              format: date-time
+              description: Fecha de creación del registro
+            fechaActualizacion:
+              type: string
+              format: date-time
+              nullable: true
+              description: Fecha de última actualización del registro
+
+    UserPage:
+      type: object
+      description: Página de usuarios con metadatos de paginación
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+        page:
+          type: integer
+          description: Número de página (base 0)
+          example: 0
+        size:
+          type: integer
+          description: Tamaño de página
+          example: 10
+        totalElements:
+          type: integer
+          format: int64
+          description: Total de elementos
+          example: 25
+        totalPages:
+          type: integer
+          description: Total de páginas
+          example: 3
+        first:
+          type: boolean
+          description: Es la primera página
+        last:
+          type: boolean
+          description: Es la última página
+
+    ApiError:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: Momento en que ocurrió el error
+        status:
+          type: integer
+          description: Código HTTP
+          example: 400
+        error:
+          type: string
+          description: Descripción corta del error
+          example: Solicitud inválida
+        message:
+          type: string
+          description: Detalle del error
+          example: El RUT ya se encuentra registrado
+        fieldErrors:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: string
+          description: Errores de validación por campo
